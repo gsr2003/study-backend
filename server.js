@@ -17,14 +17,14 @@ mongoose.connect(process.env.MONGO_URI)
 // Database Schema & Model update
 const dailyStudySchema = new mongoose.Schema({
   date: { type: String, required: true, unique: true },
-  coursesData: { type: mongoose.Schema.Types.Mixed, default: {} }, // type: Object ki jagah Mixed
-}, { minimize: false }); // minimize: false lagane se Mongoose empty objects ko delete nahi karega
+  coursesData: { type: mongoose.Schema.Types.Mixed, default: {} }, 
+}, { minimize: false }); 
 
 const StudyData = mongoose.model('StudyData', dailyStudySchema);
 
 // --- API ENDPOINTS --- //
 
-// 1. GET: Saara data fetch karne ke liye (jab app load ho)
+// 1. GET: Saara data fetch karne ke liye
 app.get('/api/study-data', async (req, res) => {
   try {
     const data = await StudyData.find();
@@ -34,12 +34,10 @@ app.get('/api/study-data', async (req, res) => {
   }
 });
 
-// 2. POST: Naya time save karne ke liye (jab 'Session Over' dabao)
+// 2. POST: Naya time save/update karne ke liye
 app.post('/api/study-data', async (req, res) => {
   const { date, coursesData } = req.body;
-  
   try {
-    // Agar us din ka data pehle se hai, toh usko update karo, warna naya banao (upsert)
     const updatedData = await StudyData.findOneAndUpdate(
       { date: date },
       { coursesData: coursesData },
@@ -48,6 +46,17 @@ app.post('/api/study-data', async (req, res) => {
     res.json({ message: 'Data saved successfully!', data: updatedData });
   } catch (err) {
     res.status(500).json({ error: 'Data save karne me error aayi' });
+  }
+});
+
+// 3. DELETE: Kisi history record ko permanently hatane ke liye (NAYA ROUTE)
+app.delete('/api/study-data', async (req, res) => {
+  const { date } = req.query; // Query parameter se date lenge
+  try {
+    await StudyData.findOneAndDelete({ date: date });
+    res.json({ message: 'Record deleted successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: 'Data delete karne me error aayi' });
   }
 });
 

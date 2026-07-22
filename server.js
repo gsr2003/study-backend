@@ -74,6 +74,7 @@ app.post('/api/study-data', async (req, res) => {
   }
 });
 
+
 // DELETE SINGLE day
 app.delete('/api/study-data', async (req, res) => {
   const { email, date } = req.query;

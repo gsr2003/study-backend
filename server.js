@@ -12,7 +12,7 @@ mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('✅ MongoDB Connected Successfully!'))
   .catch((err) => console.log('❌ MongoDB Connection Error:', err));
 
-// 🔴 NAYA SCHEMA: Isme completedTasks ka field add kiya hai
+// Schema
 const dailyStudySchema = new mongoose.Schema({
   date: { type: String, required: true, unique: true },
   coursesData: { type: mongoose.Schema.Types.Mixed, default: {} },
@@ -21,8 +21,7 @@ const dailyStudySchema = new mongoose.Schema({
 
 const StudyData = mongoose.model('StudyData', dailyStudySchema);
 
-// --- API ENDPOINTS --- //
-
+// GET
 app.get('/api/study-data', async (req, res) => {
   try {
     const data = await StudyData.find();
@@ -32,7 +31,7 @@ app.get('/api/study-data', async (req, res) => {
   }
 });
 
-// 🔴 UPDATED POST ROUTE: Jo data aayega sirf usi ko update karega (Time ya Task)
+// POST (existing)
 app.post('/api/study-data', async (req, res) => {
   const { date, coursesData, completedTasks } = req.body;
   
@@ -43,7 +42,7 @@ app.post('/api/study-data', async (req, res) => {
 
     const updatedData = await StudyData.findOneAndUpdate(
       { date: date },
-      { $set: updateFields }, // $set use kiya taaki purana data delete na ho
+      { $set: updateFields },
       { new: true, upsert: true }
     );
     res.json({ message: 'Data saved successfully!', data: updatedData });
@@ -52,6 +51,7 @@ app.post('/api/study-data', async (req, res) => {
   }
 });
 
+// DELETE SINGLE
 app.delete('/api/study-data', async (req, res) => {
   const { date } = req.query;
   try {
@@ -59,6 +59,16 @@ app.delete('/api/study-data', async (req, res) => {
     res.json({ message: 'Record deleted successfully!' });
   } catch (err) {
     res.status(500).json({ error: 'Data delete karne me error aayi' });
+  }
+});
+
+// 🔴 NEW: DELETE ALL DATA
+app.delete('/api/study-data/all', async (req, res) => {
+  try {
+    await StudyData.deleteMany({});
+    res.json({ message: 'All study data deleted successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete all data' });
   }
 });
 

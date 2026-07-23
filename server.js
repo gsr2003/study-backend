@@ -192,14 +192,16 @@ app.post('/api/auth/login', async (req, res) => {
 
     // Find user
     const user = await User.findOne({ email: email.toLowerCase() });
+
+    // Agar email register nahi hai
     if (!user) {
-      return res.status(400).json({ error: 'Invalid email or password' });
+      return res.status(400).json({ error: 'Email not registered. Please register first.' });
     }
 
     // Check password
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return res.status(400).json({ error: 'Invalid email or password' });
+      return res.status(400).json({ error: 'Invalid password' });
     }
 
     // Generate JWT

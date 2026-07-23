@@ -1,6 +1,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 require('dotenv').config();
 
 const app = express();
@@ -12,7 +14,7 @@ mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('✅ MongoDB Connected Successfully!'))
   .catch((err) => console.log('❌ MongoDB Connection Error:', err));
 
-// ====================== SCHEMA ======================
+// ====================== STUDY DATA SCHEMA ======================
 const dailyStudySchema = new mongoose.Schema({
   email: { type: String, required: true },
   date: { type: String, required: true },
@@ -20,10 +22,31 @@ const dailyStudySchema = new mongoose.Schema({
   completedTasks: { type: [String], default: [] }
 }, { minimize: false });
 
-// Email + Date unique combination
 dailyStudySchema.index({ email: 1, date: 1 }, { unique: true });
 
 const StudyData = mongoose.model('StudyData', dailyStudySchema);
+
+// ====================== USER SCHEMA (Email + Password) ======================
+const userSchema = new mongoose.Schema({
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true,
+    trim: true
+  },
+  password: {
+    type: String,
+    required: true,
+    minlength: 6
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+const User = mongoose.model('User', userSchema);
 
 // ====================== STUDY DATA ROUTES ======================
 
@@ -31,8 +54,6 @@ const StudyData = mongoose.model('StudyData', dailyStudySchema);
 app.get('/api/study-data', async (req, res) => {
   try {
     const { email } = req.query;
-
-    console.log("📥 GET request for email:", email);
 
     if (!email) {
       return res.status(400).json({ error: 'Email is required' });
@@ -46,11 +67,9 @@ app.get('/api/study-data', async (req, res) => {
   }
 });
 
-// POST - Save / Update data for that user
+// POST - Save / Update data
 app.post('/api/study-data', async (req, res) => {
   const { email, date, coursesData, completedTasks } = req.body;
-
-  console.log("📤 POST request for email:", email, "date:", date);
 
   if (!email || !date) {
     return res.status(400).json({ error: 'Email and date are required' });
@@ -74,12 +93,9 @@ app.post('/api/study-data', async (req, res) => {
   }
 });
 
-
 // DELETE SINGLE day
 app.delete('/api/study-data', async (req, res) => {
   const { email, date } = req.query;
-
-  console.log("🗑️ DELETE single for email:", email, "date:", date);
 
   if (!email || !date) {
     return res.status(400).json({ error: 'Email and date are required' });
@@ -98,19 +114,15 @@ app.delete('/api/study-data', async (req, res) => {
 app.delete('/api/study-data/all', async (req, res) => {
   const { email } = req.query;
 
-  console.log("🗑️ DELETE ALL for email:", email);
-
   if (!email) {
     return res.status(400).json({ error: 'Email is required' });
   }
 
   try {
     const result = await StudyData.deleteMany({ email: email });
-    console.log("✅ Deleted documents:", result.deletedCount);
-
-    res.json({ 
+    res.json({
       message: 'All study data deleted successfully!',
-      deletedCount: result.deletedCount 
+      deletedCount: result.deletedCount
     });
   } catch (err) {
     console.error(err);
@@ -118,94 +130,79 @@ app.delete('/api/study-data/all', async (req, res) => {
   }
 });
 
-// ====================== AUTHENTICATION ======================
-const nodemailer = require('nodemailer');
-const jwt = require('jsonwebtoken');
+// ====================== AUTHENTICATION ROUTES ======================
 
-const userAuthSchema = new mongoose.Schema({
-  email: { type: String, required: true, unique: true, lowercase: true },
-  otp: { type: String },
-  otpExpiry: { type: Date }
-});
-
-const UserAuth = mongoose.model('UserAuth', userAuthSchema);
-
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
-  }
-});
-
-// Send OTP
-app.post('/api/auth/send-code', async (req, res) => {
+// REGISTER
+app.post('/api/auth/register', async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email, password } = req.body;
 
-    if (!email) {
-      return res.status(400).json({ error: 'Email is required' });
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const otpExpiry = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
 
-    await UserAuth.findOneAndUpdate(
-      { email },
-      { otp, otpExpiry },
-      { upsert: true, new: true }
-    );
+    // Check if user already exists
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    if (existingUser) {
+      return res.status(400).json({ error: 'Email already registered' });
+    }
 
-    await transporter.sendMail({
-      from: `"Study Tracker" <${process.env.EMAIL_USER}>`,
-      to: email,
-      subject: 'Your Login Code - Study Tracker',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; background: #0B0F19; color: #fff; border-radius: 12px;">
-          <h2 style="color: #00ffcc;">Study Tracker Login</h2>
-          <p>Your one-time login code is:</p>
-          <h1 style="letter-spacing: 8px; color: #6c63ff;">${otp}</h1>
-          <p style="color: #94a3b8;">This code will expire in <strong>5 minutes</strong>.</p>
-          <p style="font-size: 12px; color: #64748b;">If you didn't request this, please ignore this email.</p>
-        </div>
-      `
+    // Hash password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    // Create user
+    const newUser = new User({
+      email: email.toLowerCase(),
+      password: hashedPassword
     });
 
-    res.json({ message: 'OTP sent successfully to your email' });
+    await newUser.save();
+
+    // Generate JWT
+    const token = jwt.sign(
+      { email: newUser.email },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.status(201).json({
+      message: 'Registration successful',
+      token,
+      email: newUser.email
+    });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Failed to send OTP' });
+    res.status(500).json({ error: 'Registration failed' });
   }
 });
 
-// Verify OTP
-app.post('/api/auth/verify-code', async (req, res) => {
+// LOGIN
+app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const { email, password } = req.body;
 
-    if (!email || !otp) {
-      return res.status(400).json({ error: 'Email and OTP are required' });
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const user = await UserAuth.findOne({ email });
-
+    // Find user
+    const user = await User.findOne({ email: email.toLowerCase() });
     if (!user) {
-      return res.status(400).json({ error: 'Invalid email or OTP' });
+      return res.status(400).json({ error: 'Invalid email or password' });
     }
 
-    if (user.otp !== otp) {
-      return res.status(400).json({ error: 'Invalid OTP' });
+    // Check password
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(400).json({ error: 'Invalid email or password' });
     }
 
-    if (user.otpExpiry < new Date()) {
-      return res.status(400).json({ error: 'OTP has expired' });
-    }
-
-    // Clear OTP
-    user.otp = undefined;
-    user.otpExpiry = undefined;
-    await user.save();
-
+    // Generate JWT
     const token = jwt.sign(
       { email: user.email },
       process.env.JWT_SECRET,
@@ -219,10 +216,11 @@ app.post('/api/auth/verify-code', async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Verification failed' });
+    res.status(500).json({ error: 'Login failed' });
   }
 });
 
+// ====================== SERVER ======================
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);

@@ -21,7 +21,8 @@ const dailyStudySchema = new mongoose.Schema({
   email: { type: String, required: true },
   date: { type: String, required: true },
   coursesData: { type: mongoose.Schema.Types.Mixed, default: {} },
-  completedTasks: { type: [String], default: [] }
+  completedTasks: { type: [String], default: [] },
+  pendingTasks: { type: [String], default: [] }
 }, { minimize: false });
 
 dailyStudySchema.index({ email: 1, date: 1 }, { unique: true });
@@ -71,7 +72,7 @@ app.get('/api/study-data', async (req, res) => {
 });
 
 app.post('/api/study-data', async (req, res) => {
-  const { email, date, coursesData, completedTasks } = req.body;
+  const { email, date, coursesData, completedTasks, pendingTasks } = req.body;
   if (!email || !date) {
     return res.status(400).json({ error: 'Email and date are required' });
   }
@@ -79,6 +80,7 @@ app.post('/api/study-data', async (req, res) => {
     const updateFields = {};
     if (coursesData !== undefined) updateFields.coursesData = coursesData;
     if (completedTasks !== undefined) updateFields.completedTasks = completedTasks;
+    if (pendingTasks !== undefined) updateFields.pendingTasks = pendingTasks;
 
     const updatedData = await StudyData.findOneAndUpdate(
       { email: email, date: date },
@@ -125,7 +127,6 @@ app.delete('/api/study-data/all', async (req, res) => {
 
 // ====================== COURSES ROUTES ======================
 
-// GET user courses
 app.get('/api/courses', async (req, res) => {
   try {
     const { email } = req.query;
@@ -138,7 +139,6 @@ app.get('/api/courses', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Purane users ke liye jinke paas courses field nahi hai
     const courses = (user.courses && user.courses.length > 0)
       ? user.courses
       : DEFAULT_COURSES;
@@ -150,7 +150,6 @@ app.get('/api/courses', async (req, res) => {
   }
 });
 
-// UPDATE user courses (add / edit / delete ke baad poori list bhejo)
 app.put('/api/courses', async (req, res) => {
   try {
     const { email, courses } = req.body;
@@ -162,7 +161,6 @@ app.put('/api/courses', async (req, res) => {
       return res.status(400).json({ error: 'Courses must be a non-empty array' });
     }
 
-    // Clean names
     const cleaned = courses
       .map(c => String(c).trim())
       .filter(c => c.length > 0);
@@ -190,7 +188,6 @@ app.put('/api/courses', async (req, res) => {
 
 // ====================== AUTHENTICATION ROUTES ======================
 
-// REGISTER
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -236,7 +233,6 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-// LOGIN
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -277,7 +273,6 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-// CHANGE PASSWORD
 app.post('/api/auth/change-password', async (req, res) => {
   try {
     const { email, currentPassword, newPassword } = req.body;
@@ -310,7 +305,6 @@ app.post('/api/auth/change-password', async (req, res) => {
   }
 });
 
-// DELETE ACCOUNT
 app.delete('/api/auth/delete-account', async (req, res) => {
   try {
     const { email } = req.body;

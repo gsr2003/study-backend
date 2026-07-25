@@ -14,6 +14,8 @@ mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('✅ MongoDB Connected Successfully!'))
   .catch((err) => console.log('❌ MongoDB Connection Error:', err));
 
+const DEFAULT_COURSES = ['Communication', 'CS Fundamentals', 'DEV', 'DSA', 'Extras', 'AI'];
+
 // ====================== STUDY DATA SCHEMA ======================
 const dailyStudySchema = new mongoose.Schema({
   email: { type: String, required: true },
@@ -26,7 +28,7 @@ dailyStudySchema.index({ email: 1, date: 1 }, { unique: true });
 
 const StudyData = mongoose.model('StudyData', dailyStudySchema);
 
-// ====================== USER SCHEMA (Email + Password) ======================
+// ====================== USER SCHEMA ======================
 const userSchema = new mongoose.Schema({
   email: {
     type: String,
@@ -40,6 +42,10 @@ const userSchema = new mongoose.Schema({
     required: true,
     minlength: 6
   },
+  courses: {
+    type: [String],
+    default: DEFAULT_COURSES
+  },
   createdAt: {
     type: Date,
     default: Date.now
@@ -50,15 +56,12 @@ const User = mongoose.model('User', userSchema);
 
 // ====================== STUDY DATA ROUTES ======================
 
-// GET - Only that user's data
 app.get('/api/study-data', async (req, res) => {
   try {
     const { email } = req.query;
-
     if (!email) {
       return res.status(400).json({ error: 'Email is required' });
     }
-
     const data = await StudyData.find({ email: email });
     res.json(data);
   } catch (err) {
@@ -67,14 +70,11 @@ app.get('/api/study-data', async (req, res) => {
   }
 });
 
-// POST - Save / Update data
 app.post('/api/study-data', async (req, res) => {
   const { email, date, coursesData, completedTasks } = req.body;
-
   if (!email || !date) {
     return res.status(400).json({ error: 'Email and date are required' });
   }
-
   try {
     const updateFields = {};
     if (coursesData !== undefined) updateFields.coursesData = coursesData;
@@ -85,7 +85,6 @@ app.post('/api/study-data', async (req, res) => {
       { $set: updateFields },
       { new: true, upsert: true }
     );
-
     res.json({ message: 'Data saved successfully!', data: updatedData });
   } catch (err) {
     console.error(err);
@@ -93,14 +92,11 @@ app.post('/api/study-data', async (req, res) => {
   }
 });
 
-// DELETE SINGLE day
 app.delete('/api/study-data', async (req, res) => {
   const { email, date } = req.query;
-
   if (!email || !date) {
     return res.status(400).json({ error: 'Email and date are required' });
   }
-
   try {
     await StudyData.findOneAndDelete({ email: email, date: date });
     res.json({ message: 'Record deleted successfully!' });
@@ -110,14 +106,11 @@ app.delete('/api/study-data', async (req, res) => {
   }
 });
 
-// DELETE ALL data of that user
 app.delete('/api/study-data/all', async (req, res) => {
   const { email } = req.query;
-
   if (!email) {
     return res.status(400).json({ error: 'Email is required' });
   }
-
   try {
     const result = await StudyData.deleteMany({ email: email });
     res.json({
@@ -127,6 +120,71 @@ app.delete('/api/study-data/all', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to delete all data' });
+  }
+});
+
+// ====================== COURSES ROUTES ======================
+
+// GET user courses
+app.get('/api/courses', async (req, res) => {
+  try {
+    const { email } = req.query;
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Purane users ke liye jinke paas courses field nahi hai
+    const courses = (user.courses && user.courses.length > 0)
+      ? user.courses
+      : DEFAULT_COURSES;
+
+    res.json({ courses });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch courses' });
+  }
+});
+
+// UPDATE user courses (add / edit / delete ke baad poori list bhejo)
+app.put('/api/courses', async (req, res) => {
+  try {
+    const { email, courses } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+    if (!Array.isArray(courses) || courses.length === 0) {
+      return res.status(400).json({ error: 'Courses must be a non-empty array' });
+    }
+
+    // Clean names
+    const cleaned = courses
+      .map(c => String(c).trim())
+      .filter(c => c.length > 0);
+
+    if (cleaned.length === 0) {
+      return res.status(400).json({ error: 'At least one course is required' });
+    }
+
+    const user = await User.findOneAndUpdate(
+      { email: email.toLowerCase() },
+      { $set: { courses: cleaned } },
+      { new: true }
+    );
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ message: 'Courses updated', courses: user.courses });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update courses' });
   }
 });
 
@@ -140,30 +198,26 @@ app.post('/api/auth/register', async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
-
     if (password.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
 
-    // Check if user already exists
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }
 
-    // Hash password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Create user
     const newUser = new User({
       email: email.toLowerCase(),
-      password: hashedPassword
+      password: hashedPassword,
+      courses: DEFAULT_COURSES
     });
 
     await newUser.save();
 
-    // Generate JWT
     const token = jwt.sign(
       { email: newUser.email },
       process.env.JWT_SECRET,
@@ -173,7 +227,8 @@ app.post('/api/auth/register', async (req, res) => {
     res.status(201).json({
       message: 'Registration successful',
       token,
-      email: newUser.email
+      email: newUser.email,
+      courses: newUser.courses
     });
   } catch (err) {
     console.error(err);
@@ -190,6 +245,37 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) {
+      return res.status(400).json({ error: 'Email not registered. Please register first.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(400).json({ error: 'Invalid password' });
+    }
+
+    const token = jwt.sign(
+      { email: user.email },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    const courses = (user.courses && user.courses.length > 0)
+      ? user.courses
+      : DEFAULT_COURSES;
+
+    res.json({
+      message: 'Login successful',
+      token,
+      email: user.email,
+      courses
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Login failed' });
+  }
+});
 
 // CHANGE PASSWORD
 app.post('/api/auth/change-password', async (req, res) => {
@@ -199,7 +285,6 @@ app.post('/api/auth/change-password', async (req, res) => {
     if (!email || !currentPassword || !newPassword) {
       return res.status(400).json({ error: 'All fields are required' });
     }
-
     if (newPassword.length < 6) {
       return res.status(400).json({ error: 'New password must be at least 6 characters' });
     }
@@ -229,54 +314,17 @@ app.post('/api/auth/change-password', async (req, res) => {
 app.delete('/api/auth/delete-account', async (req, res) => {
   try {
     const { email } = req.body;
-
     if (!email) {
       return res.status(400).json({ error: 'Email is required' });
     }
 
-    // Delete user
     await User.findOneAndDelete({ email: email.toLowerCase() });
-
-    // Delete all study data of that user
     await StudyData.deleteMany({ email: email.toLowerCase() });
 
     res.json({ message: 'Account deleted successfully' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to delete account' });
-  }
-});
-
-
-    // Find user
-    const user = await User.findOne({ email: email.toLowerCase() });
-
-    // Agar email register nahi hai
-    if (!user) {
-      return res.status(400).json({ error: 'Email not registered. Please register first.' });
-    }
-
-    // Check password
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ error: 'Invalid password' });
-    }
-
-    // Generate JWT
-    const token = jwt.sign(
-      { email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    res.json({
-      message: 'Login successful',
-      token,
-      email: user.email
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Login failed' });
   }
 });
 

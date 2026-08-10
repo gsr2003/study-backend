@@ -186,6 +186,66 @@ app.put('/api/courses', async (req, res) => {
   }
 });
 
+// 🔴 NEW: Delete one course + remove its hours from all study days
+app.delete('/api/courses', async (req, res) => {
+  try {
+    const { email, course } = req.body;
+
+    if (!email || !course) {
+      return res.status(400).json({ error: 'Email and course are required' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const currentCourses = user.courses && user.courses.length > 0
+      ? user.courses
+      : DEFAULT_COURSES;
+
+    if (currentCourses.length <= 1) {
+      return res.status(400).json({ error: 'At least one course is required' });
+    }
+
+    // Match course name (case-insensitive)
+    const courseToDelete = currentCourses.find(
+      (c) => c.toLowerCase() === String(course).trim().toLowerCase()
+    );
+
+    if (!courseToDelete) {
+      return res.status(404).json({ error: 'Course not found' });
+    }
+
+    // 1. Remove from user's course list
+    user.courses = currentCourses.filter(
+      (c) => c.toLowerCase() !== courseToDelete.toLowerCase()
+    );
+    await user.save();
+
+    // 2. Remove this course key from every study day of this user
+    const allDays = await StudyData.find({ email: email.toLowerCase() });
+
+    for (const day of allDays) {
+      if (day.coursesData && day.coursesData[courseToDelete] !== undefined) {
+        const updated = { ...(day.coursesData || {}) };
+        delete updated[courseToDelete];
+        day.coursesData = updated;
+        day.markModified('coursesData');
+        await day.save();
+      }
+    }
+
+    res.json({
+      message: 'Course deleted and study data cleaned',
+      courses: user.courses
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete course' });
+  }
+});
+
 // ====================== AUTHENTICATION ROUTES ======================
 
 app.post('/api/auth/register', async (req, res) => {
